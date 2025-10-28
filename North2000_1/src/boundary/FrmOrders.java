@@ -9,6 +9,11 @@ import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.Vector;
+import java.io.FileOutputStream;
+import java.math.BigDecimal;
+import java.text.SimpleDateFormat;
+import org.apache.poi.xwpf.usermodel.*;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.*;
 
 import javax.swing.AbstractButton;
 import javax.swing.ComboBoxModel;
@@ -168,6 +173,10 @@ public class FrmOrders extends RootLayout {
         btnRemove.setEnabled(!inAddMode);
         pnlActionBtn.add(btnAdd);
         btnAdd.setEnabled(!inAddMode);
+
+        btnPrintOrder.setFont(new Font("Tahoma", Font.PLAIN, 10));
+        pnlActionBtn.add(btnPrintOrder);
+        btnPrintOrder.setEnabled(!inAddMode);
 
 
         initSelectCusomers();
@@ -335,6 +344,11 @@ public class FrmOrders extends RootLayout {
 		btnAdd.addActionListener(new ActionListener() {
         	public void actionPerformed(ActionEvent e) {
         		btnAddOnClick(e);
+        	}
+        });
+	btnPrintOrder.addActionListener(new ActionListener() {
+        	public void actionPerformed(ActionEvent e) {
+        		btnPrintOrderOnClick(e);
         	}
         });
 
@@ -514,6 +528,7 @@ public class FrmOrders extends RootLayout {
 	    	 btnSave.setEnabled(inAddMode);
 	         btnAdd.setEnabled(!inAddMode);
 	         btnRemove.setEnabled(!inAddMode);
+	         btnPrintOrder.setEnabled(!inAddMode);
 	         tfSearch.setEnabled(!inAddMode);
 
 
@@ -721,6 +736,120 @@ public class FrmOrders extends RootLayout {
 	    	   JOptionPane.showMessageDialog(this, s);
 	    	}
 
+	    private void btnPrintOrderOnClick(ActionEvent evt) {
+	        try {
+	            Order order = ordersArray.get(currentOrder - 1);
+	            ArrayList<OrderDetails> orderDetails = OrderLogic.getInstance().getOrderDetails(order.getOrderID());
+
+	            // Create Word document
+	            XWPFDocument document = new XWPFDocument();
+
+	            // Title
+	            XWPFParagraph title = document.createParagraph();
+	            title.setAlignment(ParagraphAlignment.CENTER);
+	            XWPFRun titleRun = title.createRun();
+	            titleRun.setText("ORDER DETAILS");
+	            titleRun.setBold(true);
+	            titleRun.setFontSize(20);
+	            titleRun.addBreak();
+
+	            // Order Information
+	            XWPFParagraph orderInfo = document.createParagraph();
+	            XWPFRun orderInfoRun = orderInfo.createRun();
+	            orderInfoRun.setText("Order ID: " + order.getOrderID());
+	            orderInfoRun.addBreak();
+
+	            SimpleDateFormat dateFormat = new SimpleDateFormat("dd/MM/yyyy");
+	            if (order.getOrderDate() != null) {
+	                orderInfoRun.setText("Order Date: " + dateFormat.format(order.getOrderDate()));
+	                orderInfoRun.addBreak();
+	            }
+
+	            orderInfoRun.setText("Customer ID: " + order.getCustomerID());
+	            orderInfoRun.addBreak();
+	            orderInfoRun.setText("Employee ID: " + order.getEmployeeID());
+	            orderInfoRun.addBreak();
+
+	            if (order.getRequiredDate() != null) {
+	                orderInfoRun.setText("Required Date: " + dateFormat.format(order.getRequiredDate()));
+	                orderInfoRun.addBreak();
+	            }
+
+	            if (order.getShippedDate() != null) {
+	                orderInfoRun.setText("Shipped Date: " + dateFormat.format(order.getShippedDate()));
+	                orderInfoRun.addBreak();
+	            }
+
+	            orderInfoRun.setText("Ship Via: " + order.getShipVia());
+	            orderInfoRun.addBreak();
+	            orderInfoRun.setText("Ship Address: " + order.getShipAddress());
+	            orderInfoRun.addBreak();
+	            orderInfoRun.setText("Ship City: " + order.getShipCity());
+	            orderInfoRun.addBreak();
+	            orderInfoRun.setText("Ship Country: " + order.getShipCountry());
+	            orderInfoRun.addBreak();
+	            orderInfoRun.addBreak();
+
+	            // Order Details Table
+	            XWPFTable table = document.createTable(orderDetails.size() + 1, 6);
+	            table.setWidth("100%");
+
+	            // Header row
+	            XWPFTableRow headerRow = table.getRow(0);
+	            headerRow.getCell(0).setText("Product ID");
+	            headerRow.getCell(1).setText("Product Name");
+	            headerRow.getCell(2).setText("Unit Price");
+	            headerRow.getCell(3).setText("Quantity");
+	            headerRow.getCell(4).setText("Discount");
+	            headerRow.getCell(5).setText("Total");
+
+	            // Make header bold
+	            for (int i = 0; i < 6; i++) {
+	                XWPFParagraph p = headerRow.getCell(i).getParagraphs().get(0);
+	                XWPFRun r = p.getRuns().get(0);
+	                r.setBold(true);
+	            }
+
+	            // Data rows
+	            BigDecimal grandTotal = BigDecimal.ZERO;
+	            for (int i = 0; i < orderDetails.size(); i++) {
+	                OrderDetails detail = orderDetails.get(i);
+	                XWPFTableRow row = table.getRow(i + 1);
+
+	                row.getCell(0).setText(String.valueOf(detail.getProductID()));
+	                row.getCell(1).setText(detail.getProductName());
+	                row.getCell(2).setText(detail.getUnitPrice().toString());
+	                row.getCell(3).setText(String.valueOf(detail.getQuantity()));
+	                row.getCell(4).setText(String.format("%.0f%%", detail.getDiscount() * 100));
+	                row.getCell(5).setText(detail.getLinePrice().toString());
+
+	                grandTotal = grandTotal.add(detail.getLinePrice());
+	            }
+
+	            // Grand Total
+	            XWPFParagraph totalPara = document.createParagraph();
+	            totalPara.setAlignment(ParagraphAlignment.RIGHT);
+	            XWPFRun totalRun = totalPara.createRun();
+	            totalRun.addBreak();
+	            totalRun.setText("Grand Total: " + grandTotal.setScale(2, BigDecimal.ROUND_HALF_UP));
+	            totalRun.setBold(true);
+	            totalRun.setFontSize(14);
+
+	            // Save document
+	            String fileName = "Order_" + order.getOrderID() + ".docx";
+	            FileOutputStream out = new FileOutputStream(fileName);
+	            document.write(out);
+	            out.close();
+	            document.close();
+
+	            msgbox("Order printed successfully to " + fileName);
+
+	        } catch (Exception e) {
+	            e.printStackTrace();
+	            msgbox("Error printing order: " + e.getMessage());
+	        }
+	    }
+
 	    class ItemRenderer extends BasicComboBoxRenderer
 	    {
 	        public Component getListCellRendererComponent(
@@ -814,6 +943,7 @@ public class FrmOrders extends RootLayout {
 	private final JButton btnSave = new JButton("Save");
 	private final JButton btnAdd = new JButton("Add New");
 	private final JButton btnRemove = new JButton("Delete");
+	private final JButton btnPrintOrder = new JButton("Print Order");
 	private JPanel pnlActionBtn;
 	private JTextField tfSearch;
 	private JTextField tfShipViaID;
